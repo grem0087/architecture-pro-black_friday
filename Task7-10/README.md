@@ -38,12 +38,12 @@
 |remains|Object[]|Остаток товара в каждой геозоне. Массив вложенных документов вида `{ geozone: String, ammount: Integer }`|
 |attributes|Object[]|Дополнительные фттрибуты. Массив вложенных документов вида `{ name: String, description: String }`|
 
-* **Страттегия шардирования:** Хэш по полю `{ _id: "hashed" }`. **Обоснование:** Распределение по идентификатору продукты позволит равномерно распределить нагрузку между шардами.
+* **Страттегия шардирования:** Хэш по полю ИД и геозоне `{ _id: 1, geozone:1 }`. **Обоснование:** Распределение позволит равномерно распределить нагрузку между шардами, а также при поиске продуктов в локациях пользователя.
 
 Здесь, для более эффективного поиска по категориям можно создать доп. индекс:
 
 ```javascript
-db.products.createIndex({ category: 1 })
+db.products.createIndex({ _id: 1, geozone:1 })
 ```
 
 ### carts
@@ -61,7 +61,7 @@ db.products.createIndex({ category: 1 })
 |updated_at|Date|Дата и время последнего обновления|
 |expires_at|Date|Время удаления|
 
-* **Страттегия шардирования:** Хэш по полю `{ _id: "hashed" }`. **Обоснование:** Распределение по идентификатору продукты позволит равномерно распределить нагрузку между шардами.
+* **Страттегия шардирования:** Хэш по полям `{ "user_id": 1, "session_id": 1 }`. **Обоснование:** Распределение по идентификатору сессии и ИД пользователя позволит распределить нагрузку более равномерно.
 
 #### Примеры команд
 
@@ -70,13 +70,13 @@ db.products.createIndex({ category: 1 })
 sh.enableSharding("somedb")
 
 // Создать хеширование индекса
-db.orders.createIndex({ _id: "hashed" })
+db.carts.createIndex({ _id: "hashed" })
 
 // Включить шардирование коллекции
-sh.shardCollection("somedb.orders", { client_id: "hashed" })
+sh.shardCollection("somedb.carts", { "user_id": 1, "session_id": 1 })
 
 // Проверить распределение
-db.orders.getShardDistribution()
+db.carts.getShardDistribution()
 ```
 
 ## Выявление и устранение «горячих» шардов (задание 8)
@@ -158,9 +158,26 @@ sh.moveChunk(<collection>, <destination shard>, { force: true }); //переме
 
 ### Концептуальную модель для выбранных критически важных сущностей.
 
+* orders
+
+Partition key: id - равномерное распределение по шардам. <br>
+Кластерный ключ: id, client_id - поиск по категориям и владельцам корзины.
+
+```SQL
+CREATE TABLE orders (
+    id UUID,
+    client_id ObjectId,
+    created_date TIMESTAMP,
+    items LIST<item>,
+    status String,
+    total_ammount DECIMAL,
+    PRIMARY KEY (id)
+) WITH CLUSTERING ORDER BY (id, client_id);
+```
+
 * products
 
-Partition key: id - равномерное распределение по шардам.. <br>
+Partition key: id - равномерное распределение по шардам. <br>
 Кластерный ключ: category_id, price - поиск по категориям и ценам.
 
 ```SQL
